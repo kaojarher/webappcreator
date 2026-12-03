@@ -63,6 +63,12 @@ body{height:100dvh}
   header{padding:8px 10px}
 }
 @media (max-width:420px){#imp{display:none}}
+#plist{max-height:180px;overflow:auto;display:grid;gap:6px;margin-top:8px}
+.pi{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:4px 6px}
+.pi.on{border-color:var(--acc)}
+.pi .pt{flex:1;min-width:0;display:grid;text-align:left}
+.pi .pn{background:none;border:0;padding:2px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi button.s{padding:2px 8px;font-size:12px}
 @media (prefers-reduced-motion:reduce){iframe{transition:none}}
 </style>
 </head>
@@ -91,6 +97,16 @@ body{height:100dvh}
       <label id="lKey">API Key <input id="key" type="password" autocomplete="off" placeholder="sk-..."></label>
       <label>系統提示詞 <textarea id="sys" rows="4"></textarea></label>
     </div>
+  </details>
+  <details id="projects">
+    <summary>我的專案（<span id="pcount">0</span>）</summary>
+    <div id="plist" class="st"></div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" id="pExport">匯出全部備份</button>
+      <button type="button" id="pImport">匯入備份</button>
+      <input type="file" id="pFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="st" id="pnote">專案自動保存在此瀏覽器（IndexedDB）。清除瀏覽器資料前，請先匯出備份。</p>
   </details>
   <div id="chat">
     <div class="empty" id="hello">描述你想要的網頁，AI 會生成並即時預覽。生成後可繼續用對話修改。
@@ -160,7 +176,7 @@ const SYS = `你是網頁生成引擎。依使用者需求輸出「單一、完�
 5. 使用者要求修改時，依「目前程式碼」做最小必要修改，並輸出完整的新版 HTML。
 6. 介面文字使用使用者提問的語言。`;
 
-let versions = [], chat = [], ctrl = null, cm = null;
+let versions = [], chat = [], log = [], pid = null, pname = "", ctrl = null, cm = null;
 
 // ---- 設定儲存 ----
 const store = {
@@ -244,7 +260,7 @@ function setTab(t){
   $("#tPrev").classList.toggle("on", !code);
   $("#tCode").classList.toggle("on", code);
   if (code) setTimeout(() => cm.refresh(), 0);
-  else render(current);
+  else { render(current); saveProject(); }
 }
 $("#tPrev").onclick = () => setTab("prev");
 $("#tCode").onclick = () => setTab("code");
@@ -265,12 +281,17 @@ function pushVer(html, label){
 $("#ver").onchange = e => { const v = versions[+e.target.value]; if (v){ setCode(v.html); render(v.html); } };
 
 // ---- 對話 ----
-function addMsg(cls, text){
+function addMsg(cls, text, noLog){
   $("#hello")?.remove();
   const d = document.createElement("div");
   d.className = "m " + cls; d.textContent = text;
+  if (!noLog){ d._e = {cls, text}; log.push(d._e); }
   $("#chat").append(d); $("#chat").scrollTop = 1e9;
   return d;
+}
+function setMsg(el, cls, text){
+  el.className = "m " + cls; el.textContent = text;
+  if (el._e){ el._e.cls = cls; el._e.text = text; }
 }
 function stripFence(t){
   const m = t.match(/```(?:html)?\s*\n?([\s\S]*?)(?:```|$)/i);
@@ -304,6 +325,7 @@ async function generate(){
     $("#cfg").open = true; addMsg("e", "請先在「API 設定」填入 API Key。"); return;
   }
   addMsg("u", text); $("#prompt").value = "";
+  if (!pname) pname = text.slice(0, 24);
   const reply = addMsg("a", "生成中…");
   const userMsg = current
     ? `目前程式碼：\n\`\`\`html\n${current}\n\`\`\`\n\n修改需求：${text}`
@@ -356,15 +378,15 @@ async function generate(){
     setCode(html);
     pushVer(html, text);
     chat.push({role: "user", content: text}, {role: "assistant", content: "已生成並更新網頁。"});
-    reply.textContent = "已更新網頁，可繼續輸入修改需求。";
+    setMsg(reply, "a", "已更新網頁，可繼續輸入修改需求。");
     $("#status").textContent = "完成";
     setTab("prev");
   } catch (e){
-    reply.className = "m e";
-    reply.textContent = e?.name === "AbortError" ? "已停止。" : "錯誤：" + (e?.message || e?.error?.message || JSON.stringify(e));
+    setMsg(reply, "e", e?.name === "AbortError" ? "已停止。" : "錯誤：" + (e?.message || e?.error?.message || JSON.stringify(e)));
     $("#status").textContent = "錯誤";
   } finally {
     ctrl = null; $("#go").disabled = false; $("#stop").disabled = true;
+    saveProject();
   }
 }
 
@@ -372,12 +394,7 @@ $("#go").onclick = generate;
 $("#stop").onclick = () => ctrl?.abort();
 $("#prompt").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) generate(); });
 document.querySelectorAll(".ex button").forEach(b => b.onclick = () => { $("#prompt").value = b.dataset.p; $("#prompt").focus(); });
-$("#reset").onclick = () => {
-  if (ctrl) return;
-  versions = []; chat = []; refreshVers(); setCode(""); render("");
-  $("#chat").innerHTML = '<div class="empty">已建立新專案，請輸入需求。</div>';
-  $("#status").textContent = "待命";
-};
+$("#reset").onclick = () => newProject();
 $("#reload").onclick = () => render(current);
 $("#open").onclick = () => {
   if (!current) return;
@@ -393,8 +410,131 @@ $("#dl").onclick = () => {
 $("#imp").onclick = () => $("#file").click();
 $("#file").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  const h = await f.text(); setCode(h); pushVer(h, "匯入 " + f.name); setTab("prev"); e.target.value = "";
+  const h = await f.text(); if (!pname) pname = f.name.replace(/\.html?$/i, ""); setCode(h); pushVer(h, "匯入 " + f.name); setTab("prev"); e.target.value = "";
 };
+
+// ---- 專案保存（IndexedDB） ----
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open("webappcreator", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("projects", {keyPath: "id"});
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("projects", mode);
+      const rq = fn(t.objectStore("projects"));
+      t.oncomplete = () => res(rq.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => tx("readonly", s => s.getAll()),
+    get: id => tx("readonly", s => s.get(id)),
+    put: o => tx("readwrite", s => s.put(o)),
+    del: id => tx("readwrite", s => s.delete(id))
+  };
+})();
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+async function saveProject(){
+  if (!versions.length && !log.length) return;
+  if (!pid) pid = newId();
+  try {
+    await idb.put({id: pid, name: pname || "未命名專案", updated: Date.now(), versions, chat, log, current});
+    store.set("ws_last", pid);
+    refreshList();
+  } catch (e){
+    $("#pnote").textContent = "保存失敗：" + (e?.message || "此瀏覽器無法使用 IndexedDB");
+  }
+}
+
+function newProject(){
+  if (ctrl) return;
+  versions = []; chat = []; log = []; pid = null; pname = "";
+  store.set("ws_last", "");
+  refreshVers(); setCode(""); render("");
+  $("#chat").innerHTML = '<div class="empty" id="hello">已建立新專案，請輸入需求。</div>';
+  $("#status").textContent = "待命";
+  refreshList();
+}
+
+async function openProject(id, quiet){
+  if (ctrl) return;
+  let pr;
+  try { pr = await idb.get(id); } catch { pr = null; }
+  if (!pr){ if (!quiet) $("#pnote").textContent = "找不到此專案。"; return; }
+  pid = pr.id; pname = pr.name; versions = pr.versions || []; chat = pr.chat || []; log = [];
+  $("#chat").innerHTML = "";
+  (pr.log || []).forEach(m => { const el = addMsg(m.cls, m.text, true); el._e = m; log.push(m); });
+  refreshVers();
+  const cur = pr.current || versions[versions.length - 1]?.html || "";
+  setCode(cur);
+  store.set("ws_last", pid);
+  setTab("prev");
+  $("#status").textContent = "已開啟：" + pname;
+}
+
+async function refreshList(){
+  let arr = [];
+  try { arr = await idb.all(); } catch { $("#pnote").textContent = "此瀏覽器無法使用 IndexedDB，專案無法自動保存。"; }
+  arr.sort((a, b) => b.updated - a.updated);
+  $("#pcount").textContent = arr.length;
+  const box = $("#plist"); box.textContent = "";
+  if (!arr.length){ box.textContent = "尚無已保存的專案。"; return; }
+  arr.forEach(pr => {
+    const row = document.createElement("div"); row.className = "pi" + (pr.id === pid ? " on" : "");
+    const pt = document.createElement("div"); pt.className = "pt";
+    const nb = document.createElement("button"); nb.className = "pn"; nb.textContent = pr.name; nb.title = pr.name;
+    nb.onclick = () => openProject(pr.id);
+    const meta = document.createElement("span"); meta.className = "st";
+    meta.textContent = `${(pr.versions || []).length} 個版本 · ${new Date(pr.updated).toLocaleString("zh-TW")}`;
+    pt.append(nb, meta);
+    const rn = document.createElement("button"); rn.className = "s"; rn.textContent = "改名";
+    rn.onclick = async () => {
+      const n = prompt("專案名稱", pr.name); if (!n || !n.trim()) return;
+      if (pr.id === pid){ pname = n.trim(); await saveProject(); }
+      else { pr.name = n.trim(); await idb.put(pr); refreshList(); }
+    };
+    const dl = document.createElement("button"); dl.className = "s"; dl.textContent = "刪除";
+    dl.onclick = async () => {
+      if (!confirm(`刪除「${pr.name}」？此動作無法復原。`)) return;
+      await idb.del(pr.id);
+      if (pr.id === pid) newProject(); else refreshList();
+    };
+    row.append(pt, rn, dl); box.append(row);
+  });
+}
+
+$("#pExport").onclick = async () => {
+  try {
+    const arr = await idb.all();
+    if (!arr.length){ $("#pnote").textContent = "沒有可匯出的專案。"; return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({app: "WebAppCreator", version: 1, projects: arr})], {type: "application/json"}));
+    a.download = "webappcreator-backup-" + new Date().toISOString().slice(0, 10) + ".json"; a.click();
+    $("#pnote").textContent = `已匯出 ${arr.length} 個專案。`;
+  } catch (e){ $("#pnote").textContent = "匯出失敗：" + (e?.message || ""); }
+};
+$("#pImport").onclick = () => $("#pFile").click();
+$("#pFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    const arr = (Array.isArray(d) ? d : d.projects || []).filter(x => x && x.id && Array.isArray(x.versions));
+    for (const x of arr) await idb.put(x);
+    $("#pnote").textContent = `已匯入 ${arr.length} 個專案（相同編號的專案已覆蓋）。`;
+    refreshList();
+  } catch (err){ $("#pnote").textContent = "匯入失敗：檔案格式不正確。"; }
+  e.target.value = "";
+};
+
+refreshList();
+openProject(store.get("ws_last", ""), true);
 </script>
 </body>
 </html>

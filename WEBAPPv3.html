@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebAppCreator · AI 網頁生成環境</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+<style>
+:root{--bg:#14171c;--panel:#1c2027;--line:#2c323c;--ink:#e6e9ee;--mute:#8b94a3;--acc:#4fd1c5;--warn:#f6ad55;--r:8px}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;background:var(--bg);color:var(--ink);font:14px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.primary{background:var(--acc);color:#0b1513;border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{background:#11141a;border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;width:100%}
+aside{width:380px;max-width:42%;min-width:300px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:var(--panel)}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+header{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+header b{font-size:16px}
+details{border-bottom:1px solid var(--line);padding:8px 14px}
+summary{cursor:pointer;color:var(--mute)}
+.f{display:grid;gap:8px;margin-top:8px}
+.f label{display:grid;gap:2px;color:var(--mute);font-size:12px}
+#chat{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.m{padding:8px 10px;border-radius:var(--r);white-space:pre-wrap;word-break:break-word}
+.m.u{background:#26303a;align-self:flex-end;max-width:90%}
+.m.a{background:#11141a;border:1px solid var(--line)}
+.m.e{border:1px solid var(--warn);color:var(--warn)}
+.empty{color:var(--mute)}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ex button{font-size:12px;padding:3px 9px}
+.in{padding:10px 14px;border-top:1px solid var(--line);display:grid;gap:8px}
+.in textarea{resize:vertical;min-height:64px}
+.row{display:flex;gap:8px;align-items:center}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.bar .sp{flex:1}
+.bar select{width:auto}
+.tab.on{border-color:var(--acc);color:var(--acc)}
+#stage{flex:1;overflow:auto;display:flex;justify-content:center;background:#0c0e12;min-height:0}
+#view{flex:1;display:flex;justify-content:center;min-height:0;position:relative}
+iframe{border:0;background:#fff;width:100%;height:100%;transition:width .2s}
+#code{display:none;flex:1;min-height:0}
+#code .CodeMirror{height:100%;font-size:13px}
+.st{color:var(--mute);font-size:12px;margin:0}
+#pBox select{flex:1;min-width:0}
+#pBox button{white-space:nowrap}
+main{min-height:0}
+body{height:100dvh}
+@media (max-width:760px){
+  body{flex-direction:column}
+  aside{width:100%;max-width:none;min-width:0;height:44dvh;border-right:0;border-bottom:1px solid var(--line)}
+  main{flex:1}
+  .bar{gap:6px;padding:6px 8px}
+  .bar button,.bar select{padding:5px 8px;font-size:13px}
+  #dev{display:none}
+  .in{padding:8px 10px}
+  .in textarea{min-height:48px}
+  header{padding:8px 10px}
+}
+@media (max-width:420px){#imp{display:none}}
+#plist{max-height:180px;overflow:auto;display:grid;gap:6px;margin-top:8px}
+.pi{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:4px 6px}
+.pi.on{border-color:var(--acc)}
+.pi .pt{flex:1;min-width:0;display:grid;text-align:left}
+.pi .pn{background:none;border:0;padding:2px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi button.s{padding:2px 8px;font-size:12px}
+@media (prefers-reduced-motion:reduce){iframe{transition:none}}
+</style>
+</head>
+<body>
+<aside>
+  <header><b>WebAppCreator</b><span class="st" id="status">待命</span></header>
+  <details id="cfg">
+    <summary>API 設定（金鑰只存在你的瀏覽器）</summary>
+    <div class="f">
+      <label>服務
+        <select id="prov">
+          <option value="puter">Puter AI（免 API Key）</option>
+          <option value="anthropic">Anthropic Claude</option>
+          <option value="openai">OpenAI 相容（OpenAI / OpenRouter / Ollama…）</option>
+        </select>
+      </label>
+      <p class="st" id="note"></p>
+      <div class="row" id="pBox">
+        <select id="pprov" aria-label="Puter 供應商"><option value="">全部供應商</option></select>
+        <button type="button" id="refreshModels">重新抓取模型</button>
+      </div>
+      <p class="st" id="mstat"></p>
+      <label id="lBase">Base URL <input id="base" autocomplete="off"></label>
+      <label>模型 <input id="model" list="models" autocomplete="off"></label>
+      <datalist id="models"></datalist>
+      <label id="lKey">API Key <input id="key" type="password" autocomplete="off" placeholder="sk-..."></label>
+      <label>系統提示詞 <textarea id="sys" rows="4"></textarea></label>
+    </div>
+  </details>
+  <details id="projects">
+    <summary>我的專案（<span id="pcount">0</span>）</summary>
+    <div id="plist" class="st"></div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" id="pExport">匯出全部備份</button>
+      <button type="button" id="pImport">匯入備份</button>
+      <input type="file" id="pFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="st" id="pnote">專案自動保存在此瀏覽器（IndexedDB）。清除瀏覽器資料前，請先匯出備份。</p>
+  </details>
+  <div id="chat">
+    <div class="empty" id="hello">描述你想要的網頁，AI 會生成並即時預覽。生成後可繼續用對話修改。
+      <div class="ex">
+        <button data-p="做一個賽博龐克風格的個人作品集首頁，含動態背景">作品集首頁</button>
+        <button data-p="做一個可以玩的貪食蛇遊戲，支援鍵盤與觸控">貪食蛇</button>
+        <button data-p="做一個番茄鐘計時器，介面簡潔、可自訂時間">番茄鐘</button>
+        <button data-p="做一個用 Chart.js 呈現的互動式支出儀表板，使用範例資料">儀表板</button>
+      </div>
+    </div>
+  </div>
+  <div class="in">
+    <textarea id="prompt" placeholder="例如：做一個咖啡店的單頁網站，暖色調，含菜單與地圖區塊（Ctrl/⌘ + Enter 送出）"></textarea>
+    <div class="row">
+      <button class="primary" id="go">生成 / 修改</button>
+      <button id="stop" disabled>停止</button>
+      <button id="reset">新專案</button>
+    </div>
+  </div>
+</aside>
+<main>
+  <div class="bar">
+    <button class="tab on" id="tPrev">預覽</button>
+    <button class="tab" id="tCode">程式碼</button>
+    <select id="dev" aria-label="裝置寬度">
+      <option value="100%">桌機</option><option value="820px">平板</option><option value="390px">手機</option>
+    </select>
+    <select id="ver" aria-label="版本"></select>
+    <span class="sp"></span>
+    <button id="reload">重新整理</button>
+    <button id="open">新分頁開啟</button>
+    <button id="dl">下載 HTML</button>
+    <button id="imp">匯入 HTML</button>
+    <input type="file" id="file" accept=".html,.htm" hidden>
+  </div>
+  <div id="view"><iframe id="frame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="預覽"></iframe></div>
+  <div id="code"></div>
+</main>
+
+<script src="https://js.puter.com/v2/"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const DEF = {
+  puter: {base: "", model: "claude-sonnet-4-5", list: ["claude-sonnet-4-5","claude-sonnet-4","gpt-5-nano","gpt-4o","gemini-2.5-flash"]},
+  anthropic: {base: "https://api.anthropic.com", model: "claude-sonnet-4-5", list: ["claude-sonnet-4-5","claude-opus-4-1","claude-haiku-4-5"]},
+  openai: {base: "https://api.openai.com/v1", model: "gpt-4o", list: ["gpt-4o","gpt-4o-mini","gpt-5"]}
+};
+const SYS = `你是網頁生成引擎。依使用者需求輸出「單一、完整、可直接執行」的 HTML 檔（含內嵌 CSS 與 JS）。
+規則：
+1. 只輸出一個 \`\`\`html 程式碼區塊，區塊外不寫任何說明。
+2. 需要函式庫時，只從 https://cdnjs.cloudflare.com 或 https://cdn.jsdelivr.net/npm/ 載入，並固定版本號。
+3. 圖片使用內嵌 SVG、CSS 或 data URI，不引用外部圖片。
+4. 必須採用響應式設計（RWD），且在 320px 到 1920px 寬度都能正常顯示：
+   - head 內放 <meta name="viewport" content="width=device-width, initial-scale=1">。
+   - 以行動版優先（mobile-first）撰寫 CSS，再用 min-width 媒體查詢（約 600px、900px、1200px）擴充版面。
+   - 版面使用 Flexbox 或 CSS Grid；寬度、間距、字級使用 %、rem、vw 與 clamp()。
+   - 圖片、影片、canvas、svg 設定 max-width:100%，並維持比例。
+   - 讓內容自動換行；寬表格與程式碼放進 overflow-x:auto 的容器，確保頁面無橫向捲軸。
+   - 可點擊元素至少 44px 高，並支援觸控與鍵盤操作。
+   - 遊戲或互動元件需依容器大小縮放，並同時支援觸控與滑鼠。
+   - 使用語意化標籤與足夠的色彩對比。
+5. 使用者要求修改時，依「目前程式碼」做最小必要修改，並輸出完整的新版 HTML。
+6. 介面文字使用使用者提問的語言。`;
+
+let versions = [], chat = [], log = [], pid = null, pname = "", ctrl = null, cm = null;
+
+// ---- 設定儲存 ----
+const store = {
+  get(k, d){ try { return localStorage.getItem(k) ?? d } catch { return d } },
+  set(k, v){ try { localStorage.setItem(k, v) } catch {} }
+};
+function syncUI(){
+  const p = $("#prov").value, pu = p === "puter";
+  $("#lBase").style.display = pu ? "none" : "";
+  $("#lKey").style.display = pu ? "none" : "";
+  $("#note").textContent = pu ? "Puter AI 以使用者帳號計費，首次生成時會跳出 Puter 登入視窗，無需填寫 API Key。" : "";
+  $("#models").innerHTML = (DEF[p].list || []).map(m => `<option value="${m}">`).join("");
+  $("#pBox").style.display = pu ? "flex" : "none";
+  $("#mstat").style.display = pu ? "" : "none";
+  if (pu) fetchPuterModels();
+}
+
+// ---- 自動抓取 Puter 模型 ----
+async function fetchPuterModels(){
+  const st = $("#mstat");
+  if (!window.puter?.ai?.listModels){ st.textContent = "Puter.js 尚未載入，使用內建建議清單。"; return; }
+  st.textContent = "抓取模型清單中…";
+  try {
+    const sel = $("#pprov");
+    if (sel.options.length <= 1 && puter.ai.listModelProviders){
+      try {
+        const provs = await puter.ai.listModelProviders();
+        sel.insertAdjacentHTML("beforeend", (provs || []).map(x => `<option value="${x}">${x}</option>`).join(""));
+      } catch {}
+    }
+    const arr = await puter.ai.listModels(sel.value || null);
+    const list = (arr || []).map(m => typeof m === "string"
+      ? {id: m, pid: m, prov: ""}
+      : {id: m.id, pid: m.puterId || m.id, prov: m.provider || ""}).filter(m => m.pid);
+    if (!list.length) throw new Error("清單為空");
+    $("#models").innerHTML = list.map(m => `<option value="${m.pid}">${m.id}${m.prov ? " · " + m.prov : ""}</option>`).join("");
+    const cur = $("#model").value.trim();
+    const ok = list.some(m => m.pid === cur || m.id === cur);
+    if (!ok){
+      const alt = list.map(m => m.pid).filter(x => /^(claude|anthropic\/claude)[^:]*sonnet/i.test(x)).sort((a, b) => b.localeCompare(a, undefined, {numeric: true}))[0];
+      if (alt){ $("#model").value = alt; saveCfg(); st.textContent = `已載入 ${list.length} 個模型；原模型不存在，已改用 ${alt}。`; return; }
+      st.textContent = `已載入 ${list.length} 個模型；注意：「${cur}」不在清單內，請改選。`; return;
+    }
+    st.textContent = `已載入 ${list.length} 個模型，可在模型欄輸入關鍵字篩選。`;
+  } catch (e){
+    st.textContent = "抓取失敗，已使用內建建議清單：" + (e?.message || e?.error?.message || "未知錯誤");
+  }
+}
+function loadCfg(){
+  $("#prov").value = store.get("ws_prov", "puter");
+  const p = $("#prov").value;
+  $("#base").value = store.get("ws_base_" + p, DEF[p].base);
+  $("#model").value = store.get("ws_model_" + p, DEF[p].model);
+  $("#key").value = store.get("ws_key_" + p, "");
+  $("#sys").value = store.get("ws_sys2", SYS);
+  syncUI();
+}
+function saveCfg(){
+  const p = $("#prov").value;
+  store.set("ws_prov", p);
+  store.set("ws_base_" + p, $("#base").value.trim());
+  store.set("ws_model_" + p, $("#model").value.trim());
+  store.set("ws_key_" + p, $("#key").value.trim());
+  store.set("ws_sys2", $("#sys").value);
+}
+$("#prov").onchange = () => { store.set("ws_prov", $("#prov").value); loadCfg(); };
+$("#pprov").onchange = fetchPuterModels;
+$("#refreshModels").onclick = fetchPuterModels;
+["base","model","key","sys"].forEach(i => $("#" + i).addEventListener("change", saveCfg));
+loadCfg();
+
+// ---- 編輯器 ----
+cm = CodeMirror($("#code"), {mode: "htmlmixed", theme: "material-darker", lineNumbers: true, lineWrapping: true});
+cm.on("change", (_, c) => { if (c.origin !== "setValue") { current = cm.getValue(); } });
+let current = "";
+
+function setTab(t){
+  const code = t === "code";
+  $("#view").style.display = code ? "none" : "flex";
+  $("#code").style.display = code ? "flex" : "none";
+  $("#tPrev").classList.toggle("on", !code);
+  $("#tCode").classList.toggle("on", code);
+  if (code) setTimeout(() => cm.refresh(), 0);
+  else { render(current); saveProject(); }
+}
+$("#tPrev").onclick = () => setTab("prev");
+$("#tCode").onclick = () => setTab("code");
+$("#dev").onchange = e => { $("#frame").style.width = e.target.value; };
+
+function render(html){ $("#frame").srcdoc = html || ""; }
+function setCode(html){ current = html; cm.setValue(html); }
+
+// ---- 版本 ----
+function refreshVers(){
+  $("#ver").innerHTML = versions.map((v, i) => `<option value="${i}">v${i + 1} · ${v.label}</option>`).join("");
+  if (versions.length) $("#ver").value = versions.length - 1;
+}
+function pushVer(html, label){
+  versions.push({html, label: label.slice(0, 14)});
+  refreshVers();
+}
+$("#ver").onchange = e => { const v = versions[+e.target.value]; if (v){ setCode(v.html); render(v.html); } };
+
+// ---- 對話 ----
+function addMsg(cls, text, noLog){
+  $("#hello")?.remove();
+  const d = document.createElement("div");
+  d.className = "m " + cls; d.textContent = text;
+  if (!noLog){ d._e = {cls, text}; log.push(d._e); }
+  $("#chat").append(d); $("#chat").scrollTop = 1e9;
+  return d;
+}
+function setMsg(el, cls, text){
+  el.className = "m " + cls; el.textContent = text;
+  if (el._e){ el._e.cls = cls; el._e.text = text; }
+}
+function stripFence(t){
+  const m = t.match(/```(?:html)?\s*\n?([\s\S]*?)(?:```|$)/i);
+  let h = m ? m[1] : t;
+  const i = h.search(/<!doctype|<html/i);
+  return i > 0 ? h.slice(i) : h;
+}
+
+async function* sse(res){
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for(;;){
+    const {done, value} = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    const lines = buf.split("\n"); buf = lines.pop();
+    for (const l of lines){
+      if (!l.startsWith("data:")) continue;
+      const d = l.slice(5).trim();
+      if (d && d !== "[DONE]") { try { yield JSON.parse(d) } catch {} }
+    }
+  }
+}
+
+async function generate(){
+  const text = $("#prompt").value.trim();
+  if (!text || ctrl) return;
+  saveCfg();
+  const p = $("#prov").value, key = $("#key").value.trim();
+  if (p !== "puter" && !key && !/localhost|127\.0\.0\.1/.test($("#base").value)) {
+    $("#cfg").open = true; addMsg("e", "請先在「API 設定」填入 API Key。"); return;
+  }
+  addMsg("u", text); $("#prompt").value = "";
+  if (!pname) pname = text.slice(0, 24);
+  const reply = addMsg("a", "生成中…");
+  const userMsg = current
+    ? `目前程式碼：\n\`\`\`html\n${current}\n\`\`\`\n\n修改需求：${text}`
+    : text;
+  const hist = chat.slice(-6);
+  const msgs = [...hist, {role: "user", content: userMsg}];
+  ctrl = new AbortController();
+  $("#go").disabled = true; $("#stop").disabled = false; $("#status").textContent = "生成中";
+  let full = "", last = 0;
+  const base = $("#base").value.trim().replace(/\/$/, "");
+  try {
+    let res, src;
+    if (p === "puter"){
+      if (!window.puter) throw new Error("Puter.js 載入失敗，請檢查網路連線。");
+      src = await puter.ai.chat([{role: "system", content: $("#sys").value}, ...msgs],
+        {model: $("#model").value.trim(), stream: true});
+    } else if (p === "anthropic"){
+      res = await fetch(base + "/v1/messages", {
+        method: "POST", signal: ctrl.signal,
+        headers: {"content-type": "application/json", "x-api-key": key,
+          "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true"},
+        body: JSON.stringify({model: $("#model").value.trim(), max_tokens: 16000, stream: true,
+          system: $("#sys").value, messages: msgs})
+      });
+    } else {
+      res = await fetch(base + "/chat/completions", {
+        method: "POST", signal: ctrl.signal,
+        headers: {"content-type": "application/json", ...(key ? {authorization: "Bearer " + key} : {})},
+        body: JSON.stringify({model: $("#model").value.trim(), stream: true,
+          messages: [{role: "system", content: $("#sys").value}, ...msgs]})
+      });
+    }
+    if (res && !res.ok) throw new Error(`HTTP ${res.status}：${(await res.text()).slice(0, 300)}`);
+    for await (const ev of (src || sse(res))){
+      const t = p === "puter" ? ev?.text
+        : p === "anthropic"
+        ? (ev.type === "content_block_delta" ? ev.delta?.text : "")
+        : ev.choices?.[0]?.delta?.content;
+      if (!t) continue;
+      full += t;
+      reply.textContent = `生成中… 已接收 ${full.length} 字元`;
+      if (Date.now() - last > 300){
+        last = Date.now();
+        cm.setValue(stripFence(full));
+        cm.scrollTo(null, 1e9);
+      }
+    }
+    const html = stripFence(full).trim();
+    if (!/<\/html>|<\/body>|<script|<div/i.test(html)) throw new Error("模型未回傳有效的 HTML。");
+    setCode(html);
+    pushVer(html, text);
+    chat.push({role: "user", content: text}, {role: "assistant", content: "已生成並更新網頁。"});
+    setMsg(reply, "a", "已更新網頁，可繼續輸入修改需求。");
+    $("#status").textContent = "完成";
+    setTab("prev");
+  } catch (e){
+    setMsg(reply, "e", e?.name === "AbortError" ? "已停止。" : "錯誤：" + (e?.message || e?.error?.message || JSON.stringify(e)));
+    $("#status").textContent = "錯誤";
+  } finally {
+    ctrl = null; $("#go").disabled = false; $("#stop").disabled = true;
+    saveProject();
+  }
+}
+
+$("#go").onclick = generate;
+$("#stop").onclick = () => ctrl?.abort();
+$("#prompt").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) generate(); });
+document.querySelectorAll(".ex button").forEach(b => b.onclick = () => { $("#prompt").value = b.dataset.p; $("#prompt").focus(); });
+$("#reset").onclick = () => newProject();
+$("#reload").onclick = () => render(current);
+$("#open").onclick = () => {
+  if (!current) return;
+  const u = URL.createObjectURL(new Blob([current], {type: "text/html"}));
+  window.open(u, "_blank");
+};
+$("#dl").onclick = () => {
+  if (!current) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([current], {type: "text/html"}));
+  a.download = "site-v" + (versions.length || 1) + ".html"; a.click();
+};
+$("#imp").onclick = () => $("#file").click();
+$("#file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const h = await f.text(); if (!pname) pname = f.name.replace(/\.html?$/i, ""); setCode(h); pushVer(h, "匯入 " + f.name); setTab("prev"); e.target.value = "";
+};
+
+// ---- 專案保存（IndexedDB） ----
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open("webappcreator", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("projects", {keyPath: "id"});
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction("projects", mode);
+      const rq = fn(t.objectStore("projects"));
+      t.oncomplete = () => res(rq.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => tx("readonly", s => s.getAll()),
+    get: id => tx("readonly", s => s.get(id)),
+    put: o => tx("readwrite", s => s.put(o)),
+    del: id => tx("readwrite", s => s.delete(id))
+  };
+})();
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+async function saveProject(){
+  if (!versions.length && !log.length) return;
+  if (!pid) pid = newId();
+  try {
+    await idb.put({id: pid, name: pname || "未命名專案", updated: Date.now(), versions, chat, log, current});
+    store.set("ws_last", pid);
+    refreshList();
+  } catch (e){
+    $("#pnote").textContent = "保存失敗：" + (e?.message || "此瀏覽器無法使用 IndexedDB");
+  }
+}
+
+function newProject(){
+  if (ctrl) return;
+  versions = []; chat = []; log = []; pid = null; pname = "";
+  store.set("ws_last", "");
+  refreshVers(); setCode(""); render("");
+  $("#chat").innerHTML = '<div class="empty" id="hello">已建立新專案，請輸入需求。</div>';
+  $("#status").textContent = "待命";
+  refreshList();
+}
+
+async function openProject(id, quiet){
+  if (ctrl) return;
+  let pr;
+  try { pr = await idb.get(id); } catch { pr = null; }
+  if (!pr){ if (!quiet) $("#pnote").textContent = "找不到此專案。"; return; }
+  pid = pr.id; pname = pr.name; versions = pr.versions || []; chat = pr.chat || []; log = [];
+  $("#chat").innerHTML = "";
+  (pr.log || []).forEach(m => { const el = addMsg(m.cls, m.text, true); el._e = m; log.push(m); });
+  refreshVers();
+  const cur = pr.current || versions[versions.length - 1]?.html || "";
+  setCode(cur);
+  store.set("ws_last", pid);
+  setTab("prev");
+  $("#status").textContent = "已開啟：" + pname;
+}
+
+async function refreshList(){
+  let arr = [];
+  try { arr = await idb.all(); } catch { $("#pnote").textContent = "此瀏覽器無法使用 IndexedDB，專案無法自動保存。"; }
+  arr.sort((a, b) => b.updated - a.updated);
+  $("#pcount").textContent = arr.length;
+  const box = $("#plist"); box.textContent = "";
+  if (!arr.length){ box.textContent = "尚無已保存的專案。"; return; }
+  arr.forEach(pr => {
+    const row = document.createElement("div"); row.className = "pi" + (pr.id === pid ? " on" : "");
+    const pt = document.createElement("div"); pt.className = "pt";
+    const nb = document.createElement("button"); nb.className = "pn"; nb.textContent = pr.name; nb.title = pr.name;
+    nb.onclick = () => openProject(pr.id);
+    const meta = document.createElement("span"); meta.className = "st";
+    meta.textContent = `${(pr.versions || []).length} 個版本 · ${new Date(pr.updated).toLocaleString("zh-TW")}`;
+    pt.append(nb, meta);
+    const rn = document.createElement("button"); rn.className = "s"; rn.textContent = "改名";
+    rn.onclick = async () => {
+      const n = prompt("專案名稱", pr.name); if (!n || !n.trim()) return;
+      if (pr.id === pid){ pname = n.trim(); await saveProject(); }
+      else { pr.name = n.trim(); await idb.put(pr); refreshList(); }
+    };
+    const dl = document.createElement("button"); dl.className = "s"; dl.textContent = "刪除";
+    dl.onclick = async () => {
+      if (!confirm(`刪除「${pr.name}」？此動作無法復原。`)) return;
+      await idb.del(pr.id);
+      if (pr.id === pid) newProject(); else refreshList();
+    };
+    row.append(pt, rn, dl); box.append(row);
+  });
+}
+
+$("#pExport").onclick = async () => {
+  try {
+    const arr = await idb.all();
+    if (!arr.length){ $("#pnote").textContent = "沒有可匯出的專案。"; return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({app: "WebAppCreator", version: 1, projects: arr})], {type: "application/json"}));
+    a.download = "webappcreator-backup-" + new Date().toISOString().slice(0, 10) + ".json"; a.click();
+    $("#pnote").textContent = `已匯出 ${arr.length} 個專案。`;
+  } catch (e){ $("#pnote").textContent = "匯出失敗：" + (e?.message || ""); }
+};
+$("#pImport").onclick = () => $("#pFile").click();
+$("#pFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    const arr = (Array.isArray(d) ? d : d.projects || []).filter(x => x && x.id && Array.isArray(x.versions));
+    for (const x of arr) await idb.put(x);
+    $("#pnote").textContent = `已匯入 ${arr.length} 個專案（相同編號的專案已覆蓋）。`;
+    refreshList();
+  } catch (err){ $("#pnote").textContent = "匯入失敗：檔案格式不正確。"; }
+  e.target.value = "";
+};
+
+refreshList();
+openProject(store.get("ws_last", ""), true);
+</script>
+</body>
+</html>
