@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WEB應用生成環境</title>
+<title>WebAppCreator · AI 網頁生成環境</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
 <style>
@@ -46,7 +46,9 @@ summary{cursor:pointer;color:var(--mute)}
 iframe{border:0;background:#fff;width:100%;height:100%;transition:width .2s}
 #code{display:none;flex:1;min-height:0}
 #code .CodeMirror{height:100%;font-size:13px}
-.st{color:var(--mute);font-size:12px}
+.st{color:var(--mute);font-size:12px;margin:0}
+#pBox select{flex:1;min-width:0}
+#pBox button{white-space:nowrap}
 main{min-height:0}
 body{height:100dvh}
 @media (max-width:760px){
@@ -66,7 +68,7 @@ body{height:100dvh}
 </head>
 <body>
 <aside>
-  <header><b>Sandbox</b><span class="st" id="status">待命</span></header>
+  <header><b>WebAppCreator</b><span class="st" id="status">待命</span></header>
   <details id="cfg">
     <summary>API 設定（金鑰只存在你的瀏覽器）</summary>
     <div class="f">
@@ -78,6 +80,11 @@ body{height:100dvh}
         </select>
       </label>
       <p class="st" id="note"></p>
+      <div class="row" id="pBox">
+        <select id="pprov" aria-label="Puter 供應商"><option value="">全部供應商</option></select>
+        <button type="button" id="refreshModels">重新抓取模型</button>
+      </div>
+      <p class="st" id="mstat"></p>
       <label id="lBase">Base URL <input id="base" autocomplete="off"></label>
       <label>模型 <input id="model" list="models" autocomplete="off"></label>
       <datalist id="models"></datalist>
@@ -166,6 +173,41 @@ function syncUI(){
   $("#lKey").style.display = pu ? "none" : "";
   $("#note").textContent = pu ? "Puter AI 以使用者帳號計費，首次生成時會跳出 Puter 登入視窗，無需填寫 API Key。" : "";
   $("#models").innerHTML = (DEF[p].list || []).map(m => `<option value="${m}">`).join("");
+  $("#pBox").style.display = pu ? "flex" : "none";
+  $("#mstat").style.display = pu ? "" : "none";
+  if (pu) fetchPuterModels();
+}
+
+// ---- 自動抓取 Puter 模型 ----
+async function fetchPuterModels(){
+  const st = $("#mstat");
+  if (!window.puter?.ai?.listModels){ st.textContent = "Puter.js 尚未載入，使用內建建議清單。"; return; }
+  st.textContent = "抓取模型清單中…";
+  try {
+    const sel = $("#pprov");
+    if (sel.options.length <= 1 && puter.ai.listModelProviders){
+      try {
+        const provs = await puter.ai.listModelProviders();
+        sel.insertAdjacentHTML("beforeend", (provs || []).map(x => `<option value="${x}">${x}</option>`).join(""));
+      } catch {}
+    }
+    const arr = await puter.ai.listModels(sel.value || null);
+    const list = (arr || []).map(m => typeof m === "string"
+      ? {id: m, pid: m, prov: ""}
+      : {id: m.id, pid: m.puterId || m.id, prov: m.provider || ""}).filter(m => m.pid);
+    if (!list.length) throw new Error("清單為空");
+    $("#models").innerHTML = list.map(m => `<option value="${m.pid}">${m.id}${m.prov ? " · " + m.prov : ""}</option>`).join("");
+    const cur = $("#model").value.trim();
+    const ok = list.some(m => m.pid === cur || m.id === cur);
+    if (!ok){
+      const alt = list.map(m => m.pid).filter(x => /^(claude|anthropic\/claude)[^:]*sonnet/i.test(x)).sort((a, b) => b.localeCompare(a, undefined, {numeric: true}))[0];
+      if (alt){ $("#model").value = alt; saveCfg(); st.textContent = `已載入 ${list.length} 個模型；原模型不存在，已改用 ${alt}。`; return; }
+      st.textContent = `已載入 ${list.length} 個模型；注意：「${cur}」不在清單內，請改選。`; return;
+    }
+    st.textContent = `已載入 ${list.length} 個模型，可在模型欄輸入關鍵字篩選。`;
+  } catch (e){
+    st.textContent = "抓取失敗，已使用內建建議清單：" + (e?.message || e?.error?.message || "未知錯誤");
+  }
 }
 function loadCfg(){
   $("#prov").value = store.get("ws_prov", "puter");
@@ -185,6 +227,8 @@ function saveCfg(){
   store.set("ws_sys2", $("#sys").value);
 }
 $("#prov").onchange = () => { store.set("ws_prov", $("#prov").value); loadCfg(); };
+$("#pprov").onchange = fetchPuterModels;
+$("#refreshModels").onclick = fetchPuterModels;
 ["base","model","key","sys"].forEach(i => $("#" + i).addEventListener("change", saveCfg));
 loadCfg();
 
